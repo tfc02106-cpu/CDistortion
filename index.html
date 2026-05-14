@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Lens Distortion Correction Lab</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; flex-direction: column; align-items: center; background: #f4f7f6; padding: 30px; color: #333; }
+        h2 { margin-bottom: 25px; color: #2c3e50; }
+        .controls { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); margin-bottom: 30px; width: 90%; max-width: 650px; }
+        .control-group { margin: 20px 0; display: flex; align-items: center; }
+        label { width: 100px; font-weight: 600; font-size: 0.95rem; }
+        input[type="range"] { flex-grow: 1; margin: 0 15px; cursor: pointer; }
+        .val { color: #3498db; font-family: monospace; font-weight: bold; width: 60px; text-align: right; }
+        #upload { margin-bottom: 20px; font-size: 0.9rem; }
+        canvas { background: #ffffff; max-width: 100%; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .formula { font-family: 'Times New Roman', serif; font-style: italic; background: #f8f9ff; padding: 12px; border-left: 4px solid #3498db; border-radius: 4px; margin-top: 5px; font-size: 1.1rem; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <h2>Lens Distortion Correction Lab</h2>
+    
+    <div class="controls">
+        <input type="file" id="upload" accept="image/*">
+        
+        <div class="control-group">
+            <label>Parameter k1:</label>
+            <input type="range" id="k1" min="-0.5" max="0.5" step="0.001" value="0">
+            <span id="k1_val" class="val">0.000</span>
+        </div>
+        
+        <div class="control-group">
+            <label>Parameter k2:</label>
+            <input type="range" id="k2" min="-0.2" max="0.2" step="0.001" value="0">
+            <span id="k2_val" class="val">0.000</span>
+        </div>
+
+        <div class="formula">
+            Model: x<sub>corrected</sub> = x * (1 + k<sub>1</sub>r² + k<sub>2</sub>r⁴)
+        </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const upload = document.getElementById('upload');
+        const k1Slider = document.getElementById('k1');
+        const k2Slider = document.getElementById('k2');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let originalImg = null;
+
+        upload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    originalImg = img;
+                    // Limit canvas size for performance if image is huge
+                    const maxDim = 1200;
+                    let scale = 1;
+                    if(img.width > maxDim || img.height > maxDim) {
+                        scale = maxDim / Math.max(img.width, img.height);
+                    }
+                    canvas.width = img.width * scale;
+                    canvas.height = img.height * scale;
+                    processImage();
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        [k1Slider, k2Slider].forEach(slider => {
+            slider.addEventListener('input', () => {
+                document.getElementById(slider.id + '_val').innerText = parseFloat(slider.value).toFixed(3);
+                if (originalImg) processImage();
+            });
+        });
+
+        function processImage() {
+            const w = canvas.width;
+            const h = canvas.height;
+            
+            ctx.drawImage(originalImg, 0, 0, w, h);
+            
+            const srcData = ctx.getImageData(0, 0, w, h);
+            const dstData = ctx.createImageData(w, h);
+            
+            const k1 = parseFloat(k1Slider.value);
+            const k2 = parseFloat(k2Slider.value);
+            
+            const centerX = w / 2;
+            const centerY = h / 2;
+            // Normalizing r relative to the distance from center to corner
+            const maxR = Math.sqrt(centerX*centerX + centerY*centerY);
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    let relX = (x - centerX) / maxR;
+                    let relY = (y - centerY) / maxR;
+                    let r2 = relX * relX + relY * relY;
+                    let r4 = r2 * r2;
+
+                    // Core polynomial radial distortion model
+                    let f = 1 + k1 * r2 + k2 * r4;
+
+                    let srcX = Math.round(centerX + (x - centerX) * f);
+                    let srcY = Math.round(centerY + (y - centerY) * f);
+
+                    if (srcX >= 0 && srcX < w && srcY >= 0 && srcY < h) {
+                        const dstIdx = (y * w + x) * 4;
+                        const srcIdx = (srcY * w + srcX) * 4;
+                        dstData.data[dstIdx] = srcData.data[srcIdx];
+                        dstData.data[dstIdx+1] = srcData.data[srcIdx+1];
+                        dstData.data[dstIdx+2] = srcData.data[srcIdx+2];
+                        dstData.data[dstIdx+3] = srcData.data[srcIdx+3];
+                    }
+                }
+            }
+            ctx.putImageData(dstData, 0, 0);
+        }
+    </script>
+</body>
+</html>
